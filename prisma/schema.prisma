@@ -1,0 +1,263 @@
+// LinguaFlow – Prisma schema
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CefrLevel {
+  A1
+  A2
+  B1
+  B2
+  C1
+  C2
+}
+
+enum StoryLength {
+  SHORT
+  MEDIUM
+  LONG
+}
+
+enum StoryTopic {
+  TRAVEL
+  BUSINESS
+  TECHNOLOGY
+  DAILY_LIFE
+  SPORT
+  FOOD
+  HISTORY
+  FANTASY
+  MEDICINE
+  SCIENCE
+  CRIME
+  RANDOM
+}
+
+enum LessonStatus {
+  DRAFT
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum FlashcardMode {
+  REVEAL
+  MULTIPLE_CHOICE
+  TYPE_IN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+
+  preferredLevel CefrLevel @default(A2)
+  xp             Int       @default(0)
+  streak         Int       @default(0)
+  longestStreak  Int       @default(0)
+  lastStudiedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  accounts         Account[]
+  sessions         Session[]
+  lessons          Lesson[]
+  vocabulary       VocabularyItem[]
+  reviews          FlashcardReview[]
+  achievements     UserAchievement[]
+  dailyActivities  DailyActivity[]
+  passwordResets   PasswordResetToken[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expires   DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Lesson {
+  id     String @id @default(cuid())
+  userId String
+
+  title       String
+  story       String       @db.Text
+  level       CefrLevel
+  topic       StoryTopic
+  length      StoryLength
+  wordCount   Int          @default(0)
+  status      LessonStatus @default(IN_PROGRESS)
+  translation String?      @db.Text
+
+  secondsSpent Int      @default(0)
+  xpEarned     Int      @default(0)
+  createdAt    DateTime @default(now())
+  completedAt  DateTime?
+
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  evaluation Evaluation?
+  words      LessonWord[]
+
+  @@index([userId, createdAt])
+}
+
+model Evaluation {
+  id       String @id @default(cuid())
+  lessonId String @unique
+
+  overallScore     Int
+  grammarScore     Int
+  vocabularyScore  Int
+  meaningScore     Int
+  naturalnessScore Int
+
+  summary          String   @db.Text
+  strengths        String[]
+  mistakes         Json
+  omittedSentences String[]
+  improvedVersion  String   @db.Text
+
+  createdAt DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+}
+
+/// Vocabulary suggested by the AI for a given lesson (not yet saved by the user).
+model LessonWord {
+  id       String @id @default(cuid())
+  lessonId String
+
+  word            String
+  translation     String
+  partOfSpeech    String
+  exampleSentence String @db.Text
+  difficulty      CefrLevel
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+}
+
+/// Vocabulary saved to the user's personal collection.
+model VocabularyItem {
+  id     String @id @default(cuid())
+  userId String
+
+  word            String
+  translation     String
+  partOfSpeech    String
+  exampleSentence String    @db.Text
+  difficulty      CefrLevel @default(A2)
+
+  mastered   Boolean @default(false)
+  favorite   Boolean @default(false)
+  timesSeen  Int     @default(0)
+  timesRight Int     @default(0)
+
+  sourceLessonId String?
+  lastReviewedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviews FlashcardReview[]
+
+  @@unique([userId, word])
+  @@index([userId, mastered])
+}
+
+model FlashcardReview {
+  id               String        @id @default(cuid())
+  userId           String
+  vocabularyItemId String
+  mode             FlashcardMode
+  correct          Boolean
+  createdAt        DateTime      @default(now())
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vocabularyItem VocabularyItem @relation(fields: [vocabularyItemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model UserAchievement {
+  id         String   @id @default(cuid())
+  userId     String
+  code       String
+  unlockedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, code])
+}
+
+/// One row per user per day – powers streaks and the statistics charts.
+model DailyActivity {
+  id     String   @id @default(cuid())
+  userId String
+  date   DateTime @db.Date
+
+  lessonsCompleted Int @default(0)
+  xpEarned         Int @default(0)
+  wordsLearned     Int @default(0)
+  secondsStudied   Int @default(0)
+  scoreSum         Int @default(0)
+  scoreCount       Int @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
